@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "productwalk"
+version = "1.0.0"
+description = "Automatic product walks: unpack what you ship, start it, press every control, do the jobs a user comes for"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "Apache-2.0"}
+dependencies = ["playwright>=1.45"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+productwalk = "productwalk.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
