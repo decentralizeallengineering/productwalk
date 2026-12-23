@@ -7,7 +7,7 @@ name = "productwalk"
 version = "1.0.0"
 description = "Automatic product walks: unpack what you ship, start it, press every control, do the jobs a user comes for"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 dependencies = ["playwright>=1.45"]
 
