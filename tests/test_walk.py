@@ -2,6 +2,10 @@
 import json
 import os
 import shutil
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -80,3 +84,19 @@ def test_nothing_is_left_running_or_on_disk(walk):
     with Product(SHOP, "{python} app.py {port}", wait=20) as p:
         room, process = p.room, p.process
     assert process.poll() is not None and not room.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGTERM to catch")
+def test_stopped_from_outside_it_still_cleans_up(walk, tmp_path):
+    walk()  # writes walk.json
+    env = {**os.environ, "TMPDIR": str(tmp_path / "rooms"), "PYTHONPATH": str(Path(__file__).parents[1] / "src")}
+    (tmp_path / "rooms").mkdir()
+    rooms = lambda: list((tmp_path / "rooms").glob("productwalk-*/product.log"))
+    run = subprocess.Popen([sys.executable, "-m", "productwalk", "run", "dist/shop.zip"], env=env)
+    while not rooms() and run.poll() is None:
+        time.sleep(0.05)
+    time.sleep(0.5)
+    run.send_signal(signal.SIGTERM)
+    assert run.wait(20) == 143 and not rooms()
+    left = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
+    assert str(tmp_path / "rooms") not in left

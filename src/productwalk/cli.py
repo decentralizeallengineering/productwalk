@@ -13,7 +13,9 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -152,6 +154,8 @@ def main(argv=None):
     ask.add_argument("--once", action="store_true")
     ask.add_argument("--every", type=float, default=5)
     a = ask.parse_args(argv)
+    if threading.current_thread() is threading.main_thread():  # a timer or build job that stops us must not leave the product running
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         s = settings(a)
         if a.do == "watch":
