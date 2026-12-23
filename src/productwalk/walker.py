@@ -21,8 +21,9 @@ WATCH = """(() => { window.__changes = 0; const o = new MutationObserver(l => { 
 
 # The next control not pressed yet. Rows of a list share a kind, and three of a kind are enough.
 NEXT = """([done, kinds, perKind]) => { const seen = {};
-  const words = e => (e.innerText || e.getAttribute('aria-label') || e.placeholder || e.value || e.name || e.getAttribute('href') || '').trim().replace(/\\s+/g, ' ').slice(0, 40);
-  for (const e of document.querySelectorAll(%s)) {
+  const words = e => (e.innerText || e.getAttribute('aria-label') || e.placeholder || (['button', 'submit', 'reset'].includes(e.type) && e.value) || e.name || e.id || e.getAttribute('href') || '').trim().replace(/\\s+/g, ' ').slice(0, 40);
+  const open = [...document.querySelectorAll('dialog[open], [role=dialog][aria-modal=true]')].filter(d => d.getClientRects().length).pop();  // what lies behind it cannot be pressed
+  for (const e of (open || document).querySelectorAll(%s)) {
     if (e.disabled || e.getAttribute('aria-disabled') === 'true' || !e.getClientRects().length || getComputedStyle(e).visibility !== 'visible') continue;
     const tag = e.tagName.toLowerCase(), base = tag + ' ' + JSON.stringify(words(e)), n = seen[base] = (seen[base] || 0) + 1, id = n > 1 ? base + ' #' + n : base;
     const kind = tag + '|' + e.className + '|' + (e.parentElement ? e.parentElement.tagName + e.parentElement.className : '') + (e.parentElement && e.parentElement.children.length > 3 ? '' : id);
@@ -148,6 +149,13 @@ class Walker:
         self.rest()
         return True
 
+    def landed(self):
+        """Where the browser is now, without the query: that may hold a key, and a report gets passed around."""
+        self.at = urlsplit(self.page.url).path or "/"
+        for n, fault in enumerate(self.result.faults):
+            self.result.faults[n] = Fault(self.at, fault.check, fault.place, fault.detail)
+        return self.at
+
     def look(self):
         for check, place, detail in self.page.evaluate(LOOK):
             self.fault(check, detail, place)
@@ -170,7 +178,9 @@ class Walker:
                 return
             control = self.page.evaluate(NEXT, [done, kinds, self.per_kind])
             if not control:
-                return
+                if not self.close_dialog():
+                    return
+                continue
             done.append(control["id"])
             if control["tag"] == "a":
                 self.links_done.append(control["id"])
@@ -184,6 +194,15 @@ class Walker:
             if urldefrag(self.page.url)[0] != urldefrag(self.url + path)[0] and not self.open(path):
                 return
 
+    def close_dialog(self):
+        """Everything in an open dialog is pressed: leave it, so the page behind it gets its turn. False when none is open."""
+        is_open = "[...document.querySelectorAll('dialog[open], [role=dialog][aria-modal=true]')].some(d => d.getClientRects().length)"
+        if not self.page.evaluate(is_open):
+            return False
+        self.page.keyboard.press("Escape")
+        self.rest(quiet=0.1, most=1.0)
+        return not self.page.evaluate(is_open) or self.open(self.at)
+
     def press(self, control):
         target = self.page.locator("[data-walk]").first
         handle = target.element_handle()
@@ -191,6 +210,9 @@ class Walker:
         self.page.evaluate("document.activeElement && document.activeElement.blur()")
         self.rest(quiet=0.1, most=1.0)
         try:
+            if control["type"] == "submit":  # a person fills a form before pressing its button
+                handle.evaluate("""(e, word) => { for (const f of (e.form ? e.form.elements : [])) if (!f.value && !f.readOnly && !f.disabled && (f.tagName === 'TEXTAREA' || ['text', 'search'].includes(f.type)))
+                    { f.value = word; f.dispatchEvent(new Event('input', {bubbles: true})); f.dispatchEvent(new Event('change', {bubbles: true})); } }""", TYPED)
             before = (self.page.evaluate("window.__changes"), self.signs, self.page.url)
             if control["tag"] == "textarea" or (control["tag"] == "input" and control["type"] not in ("checkbox", "radio", "button", "submit", "reset", "range", "color", "image")):
                 handle.fill({"number": "1", "date": "2026-01-02", "email": TYPED + "@example.com", "url": "https://example.com", "time": "09:30"}.get(control["type"], TYPED), timeout=3000)
@@ -202,7 +224,8 @@ class Walker:
                     return
             else:
                 already = handle.evaluate("e => (e.type === 'radio' && e.checked) || e.getAttribute('aria-selected') === 'true' || !!e.getAttribute('aria-current')")
-                handle.click(timeout=3000)
+                label = handle.evaluate_handle("e => e.type === 'radio' || e.type === 'checkbox' ? e.closest('label') || (e.labels && e.labels[0]) || e : e")
+                label.as_element().click(timeout=3000)  # styled boxes hide the real one behind its label, and people press the label
                 if already or control["href"].split("#")[0] == urldefrag(self.page.url)[0]:
                     self.result.pressed += 1
                     return  # it is where it leads: nothing has to happen

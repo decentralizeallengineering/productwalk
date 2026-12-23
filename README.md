@@ -45,6 +45,8 @@ It also does named jobs, written in `walk.json`:
 
 The steps are `open`, `press`, `fill`, `see` and `gone`.
 
+Some products choose their own port, or keep running after the start command ends. For those, `walk.json` takes `"address": "printed"` (use the address the product prints) and `"stop": "COMMAND"`. A key in a printed address does not appear in the report.
+
 ## Automatic
 
 ```

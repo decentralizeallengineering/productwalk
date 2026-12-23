@@ -25,7 +25,7 @@ from .product import Broken, Infra, Product
 from .report import write
 from .walker import Walker
 
-SETTINGS = {"start": None, "ready": "/", "wait": 60, "network": False, "env": {}, "pages": ["/"], "jobs": [], "skip": None, "ignore": None,
+SETTINGS = {"start": None, "stop": None, "address": "port", "ready": "/", "wait": 60, "network": False, "env": {}, "pages": ["/"], "jobs": [], "skip": None, "ignore": None,
             "max_pages": 40, "max_controls": 80, "per_kind": 3, "size": [1280, 800], "patience": 10, "minutes": 5, "alike": 3}
 
 
@@ -57,7 +57,7 @@ def chromium():
 def product(source, s):
     if not s["start"]:
         raise Infra("say how the product starts, for example --start '{python} app.py --port {port}'")
-    return Product(source, s["start"], s["ready"], s["wait"], s["network"], s["env"])
+    return Product(source, s["start"], s["ready"], s["wait"], s["network"], s["env"], s["address"] == "printed", s["stop"])
 
 
 def walker(browser, url, out, s, **more):
@@ -71,11 +71,14 @@ def walk_once(source, url, out, s):
     out.mkdir(parents=True)
     record = {"product": url or Path(source).name, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "verdict": "PASS", "why": ""}
 
-    def go(browser, address, read_only):
+    def go(browser, address, read_only, first=None):
         w = walker(browser, address, out, s, read_only=read_only)
+        if first:  # the address it printed may carry a key that lets the browser in
+            w.open(first)
+            first = w.landed()
         for job in s["jobs"]:
             w.job(job["name"], job["steps"])
-        w.walk(s["pages"])
+        w.walk([first] + s["pages"] if first else s["pages"])
         record["walk"] = w.result.as_dict()
         failed = [j["name"] for j in w.result.jobs if j["verdict"] != "PASS"]
         if failed or w.result.faults:
@@ -87,7 +90,7 @@ def walk_once(source, url, out, s):
             else:
                 with product(source, s) as p:
                     record["start_seconds"] = p.seconds
-                    go(browser, p.url, False)
+                    go(browser, p.url, False, p.page)
     except Broken as error:
         record.update(verdict="FAIL", why=str(error))
     except Infra as error:
@@ -170,7 +173,7 @@ def main(argv=None):
             def first_page(plant):
                 w = walker(browser, p.url, a.out, s, max_pages=1, max_controls=3, plant=plant)
                 try:
-                    return w.walk(s["pages"][:1]).faults
+                    return w.walk([p.page] if p.page else s["pages"][:1]).faults
                 finally:
                     w.context.close()
             caught = drill(first_page)

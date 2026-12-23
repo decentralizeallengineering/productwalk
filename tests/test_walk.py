@@ -52,6 +52,21 @@ def test_endless_pages_are_sampled_and_the_limit_is_told(walk):
     assert "4 known pages not reached" in walk(jobs=[], pages=["/tea/1", "/tea/2", "/", "/basket"], minutes=0)[1]
 
 
+def test_a_product_that_picks_its_own_port_and_has_its_own_stop(walk, tmp_path):
+    code, said = walk(start="{python} app.py 0", address="printed", stop=f"{{python}} -c \"open(r'{tmp_path / 'stopped'}', 'w')\"")
+    assert code == 0 and "2 pages" in said and (tmp_path / "stopped").exists(), said
+
+
+def test_dialogs_labels_and_forms_are_used_as_people_use_them(walk):
+    code, said = walk(jobs=[], pages=["/options"], max_pages=1)
+    assert code == 0 and "7 controls pressed, 0 faults" in said, said
+
+
+def test_the_key_in_a_printed_address_stays_out_of_the_report(walk):
+    code, said = walk(start="{python} app.py 0 ?key=SECRET", address="printed", fault="dead")
+    assert code == 1 and "FAULT / dead" in said and "SECRET" not in said + Path("walk-out/report.html").read_text() + Path("walk-out/result.json").read_text(), said
+
+
 def test_drill_catches_every_planted_fault(walk):
     code, said = walk("drill")
     assert code == 0 and "9 of 9 planted faults caught" in said, said

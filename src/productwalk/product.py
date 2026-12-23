@@ -1,5 +1,6 @@
 """Unpack the file you ship into an empty folder and start it there, as a stranger's computer would."""
 import os
+import re
 import shutil
 import signal
 import socket
@@ -11,6 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+PRINTED = re.compile(r"(https?://(?:127\.0\.0\.1|localhost|\[::1\]):\d+)(/[^\s'\"<>]*)?")
 NOWHERE = "http://127.0.0.1:9"
 WINDOWS = os.name == "nt"
 
@@ -30,12 +32,13 @@ def free_port():
 
 
 class Product:
-    """with Product(source, start) as p: p.url answers. source is a .zip, .tar.*, .tgz or a folder; start may use {port} and {python}."""
+    """with Product(source, start) as p: p.url answers. source is a .zip, .tar.*, .tgz or a folder; start may use {port} and {python}.
+    printed: the product chooses its own port and prints its address; p.page is then the page it named. stop: a command that ends what it keeps running."""
 
-    def __init__(self, source, start, ready="/", wait=60, network=False, env=None):
-        self.source, self.start, self.ready, self.wait, self.network, self.env = Path(source), start, ready, wait, network, env or {}
+    def __init__(self, source, start, ready="/", wait=60, network=False, env=None, printed=False, stop=None):
+        self.source, self.start, self.ready, self.wait, self.network, self.env, self.printed, self.stop = Path(source), start, ready, wait, network, env or {}, printed, stop
         self.port, self.process, self.seconds = free_port(), None, None
-        self.url = f"http://127.0.0.1:{self.port}"
+        self.url, self.page = None if printed else f"http://127.0.0.1:{self.port}", None
 
     def __enter__(self):
         self.room = Path(tempfile.mkdtemp(prefix="productwalk-"))
@@ -71,6 +74,7 @@ class Product:
         if not self.network:
             env.update({k: NOWHERE for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")}, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
         env.update(self.env)
+        self.around = env
         self.log = self.room / "product.log"
         began = time.monotonic()
         with open(self.log, "wb") as out:
@@ -78,7 +82,12 @@ class Product:
                                             stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=not WINDOWS)
         direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         while time.monotonic() - began < self.wait:
+            if self.printed and not self.url:
+                said = PRINTED.search(self.log.read_text("utf-8", "replace"))
+                self.url, self.page = (said[1], said[2] or "/") if said else (None, None)
             try:
+                if not self.url:
+                    raise OSError("no address yet")
                 direct.open(self.url + self.ready, timeout=5).close()
                 self.seconds = round(time.monotonic() - began, 1)
                 return
@@ -88,15 +97,20 @@ class Product:
                     return
             except OSError:
                 pass
-            if self.process.poll() is not None:
+            if self.process.poll() is not None and not (self.printed and self.url):
                 raise Broken(f"stopped by itself with exit code {self.process.returncode} before it answered. Last words: {self.last_words()}")
             time.sleep(0.1)
-        raise Broken(f"no answer at {self.ready} within {self.wait} s. Last words: {self.last_words()}")
+        raise Broken(f"{'printed no address' if self.printed and not self.url else f'no answer at {self.ready}'} within {self.wait} s. Last words: {self.last_words()}")
 
     def last_words(self):
         return " / ".join(self.log.read_text("utf-8", "replace").strip().splitlines()[-3:])[-400:] or "none"
 
     def __exit__(self, *_):
+        if self.process and self.stop:
+            try:
+                subprocess.run(self.stop.replace("{python}", f'"{sys.executable}"'), shell=True, cwd=self.app, env=self.around, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+            except subprocess.TimeoutExpired:
+                pass
         if self.process:
             if WINDOWS:
                 subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.process.pid)], capture_output=True)
