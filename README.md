@@ -4,22 +4,36 @@
 
 Tests passed, and the product still did not start on the user's computer. productwalk takes the file you ship, unpacks it into an empty folder, starts it, opens every page, presses every control and does the jobs a user comes for. It works on anything that serves a web page.
 
-```
-$ productwalk run dist/shop.zip --start "{python} app.py {port}"
-FAIL  job buy tea: could not see "Added Oolong"
-FAULT / dead button "Add to basket": pressed, and nothing changed, moved or was asked for
-FAIL shop.zip: 2 pages, 4 controls pressed, 1 faults
-walk-out/report.html
-```
-
-This is the small shop in `tests/shop`, with one real fault switched on. The report shows a picture of every page with its faults beside it.
-
 ## Install
 
 ```
 pip install git+https://github.com/decentralizeallengineering/productwalk
 playwright install chromium
 ```
+
+## Example
+
+`tests/shop` holds a small shop. Here one of its real faults is switched on: the button does nothing.
+
+```
+git clone https://github.com/decentralizeallengineering/productwalk && cd productwalk
+python3 -m zipfile -c shop.zip tests/shop/app.py
+cat > walk.json <<'END'
+{"start": "{python} app.py {port}",
+ "env": {"SHOP_FAULT": "dead"},
+ "jobs": [{"name": "buy tea", "steps": [{"open": "/"}, {"fill": {"Name": "Oolong"}}, {"press": "Add to basket"}, {"see": "Added Oolong"}]}]}
+END
+```
+
+```
+$ productwalk run shop.zip
+FAIL  job buy tea: could not see "Added Oolong"
+FAULT / dead button "Add to basket": pressed, and nothing changed, moved or was asked for
+FAIL shop.zip: 2 pages, 4 controls pressed, 1 faults
+walk-out/report.html
+```
+
+The report shows a picture of every page with its faults beside it. Remove the `env` line and the walk passes.
 
 ## What counts as a stranger's computer
 
@@ -36,14 +50,7 @@ The product gets a new home folder, none of your environment variables or keys, 
 | request | the page asked for something and got an error |
 | empty, picture, cut-off, sideways | nothing to see, a picture that did not load, text that does not fit its box, a page wider than the window |
 
-It also does named jobs, written in `walk.json`:
-
-```json
-{"start": "{python} app.py --port {port}",
- "jobs": [{"name": "buy tea", "steps": [{"open": "/"}, {"fill": {"Name": "Oolong"}}, {"press": "Add to basket"}, {"see": "Added Oolong"}]}]}
-```
-
-The steps are `open`, `press`, `fill`, `see` and `gone`.
+It also does named jobs, such as `buy tea` above. The steps are `open`, `press`, `fill`, `see` and `gone`.
 
 Some products choose their own port, or keep running after the start command ends. For those, `walk.json` takes `"address": "printed"` (use the address the product prints) and `"stop": "COMMAND"`. A key in a printed address does not appear in the report.
 
@@ -53,14 +60,15 @@ Some products choose their own port, or keep running after the start command end
 productwalk watch dist/
 ```
 
-walks every new archive in the folder once, by itself. It knows an archive by its content, so a rebuild is walked and a copy is not. Use `--once` from a timer or a build job.
+walks every new `.zip` in the folder once, by itself. It knows an archive by its content, so a rebuild is walked and a copy is not. Use `--once` from a timer or a build job.
 
 ## Can it fail?
 
 A check that cannot fail is worth nothing. `drill` puts one known fault of each kind into your own product, in the browser only, and reports which ones the walk would have missed:
 
 ```
-$ productwalk drill dist/shop.zip --start "..."
+$ productwalk drill shop.zip
+...
 9 of 9 planted faults caught
 ```
 
@@ -78,5 +86,7 @@ The other direction matters as much. We walked two public products, [datasette](
 - It judges whether things work, not whether they look good. Look at the pictures.
 
 ## Neighbours
+
+[Playwright Test](https://playwright.dev/docs/intro) is the tool for tests you write yourself, step by step. Take productwalk, which drives the same browser, when nobody has written them, or to check the packed file and not the source tree.
 
 [agent-evals](https://github.com/decentralizeallengineering/agent-evals) checks files an agent made, such as Word and Excel. [donegate](https://github.com/decentralizeallengineering/donegate) stops an agent from saying "done" without running a check; a walk is a good check to run.
