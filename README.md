@@ -72,7 +72,7 @@ $ productwalk drill shop.zip
 9 of 9 planted faults caught
 ```
 
-The other direction matters as much. We walked two public products, [datasette](https://github.com/simonw/datasette) 0.65.7 and [sqlite-web](https://github.com/coleifer/sqlite-web) 0.8.2: 60 pages, 180 controls, no false alarm. The first version raised three false alarms; two rules removed them.
+It can also raise a false alarm. On [sqlite-web](https://github.com/coleifer/sqlite-web) 0.8.2 with a sample database it pressed the button that drops a table, and then reported the pages of that table as missing. It also reported a copy button, because the browser of a walk refuses the clipboard. `--skip PATTERN` leaves controls and pages alone, `--ignore PATTERN` accepts faults.
 
 ## Exit codes
 
