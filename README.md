@@ -6,9 +6,12 @@ Tests passed, and the product still did not start on the user's computer. produc
 
 ## Install
 
+Ubuntu and Debian refuse `pip install` outside a virtual environment. There, first run `sudo apt install git python3-venv && python3 -m venv .venv && . .venv/bin/activate`.
+
 ```
 pip install git+https://github.com/decentralizeallengineering/productwalk
-playwright install chromium
+sudo apt install libatomic1                # Ubuntu, Debian: playwright does not start without it
+playwright install --with-deps chromium
 ```
 
 ## Example
